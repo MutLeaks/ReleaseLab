@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QB Analytics | Live HUD</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background-color: #000; color: #ffffff; margin: 0; overflow: hidden; height: 100vh; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        #bg-video {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 0;
+            pointer-events: none;
+            filter: brightness(0.8) contrast(1.1);
+        }
+
+        /* --- High-End HUD Effects --- */
+        .glass-panel {
+            position: relative;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01));
+            backdrop-filter: blur(12px) saturate(160%);
+            -webkit-backdrop-filter: blur(12px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+            animation: panelGlow 8s ease-in-out infinite;
+        }
+
+        .glass-panel::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%),
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.02), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.02));
+            background-size: 100% 3px, 3px 100%;
+            pointer-events: none;
+            z-index: 100;
+            opacity: 0.4;
+        }
+
+        .glass-panel::after {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at center, transparent 30%, rgba(0,0,0,0.4) 100%);
+            pointer-events: none;
+            z-index: 101;
+        }
+
+/* Custom Scrollbar for HUD aesthetic */
+#matrixContainer::-webkit-scrollbar {
+    width: 4px;
+}
+
+#matrixContainer::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+#matrixContainer::-webkit-scrollbar-thumb {
+    background: rgba(16, 185, 129, 0.2); /* Emerald tint */
+    border-radius: 2px;
+}
+
+#matrixContainer::-webkit-scrollbar-thumb:hover {
+    background: rgba(16, 185, 129, 0.5);
+}
+
+/* Ensure the container handles overflow correctly */
+#matrixContainer {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin; /* Firefox */
+    scrollbar-color: rgba(16, 185, 129, 0.2) transparent; /* Firefox */
+}
+
+        .noise-overlay {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 5;
+            opacity: 0.04;
+            pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3BaseFilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/feFilter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        @keyframes panelGlow {
+            0%, 100% { box-shadow: inset 0 0 50px rgba(16, 185, 129, 0.02); }
+            50% { box-shadow: inset 0 0 100px rgba(16, 185, 129, 0.05); }
+        }
+
+        .phase-text {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(90deg, #10b981, #fff, #10b981);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: phase 4s linear infinite;
+        }
+
+        @keyframes phase { to { background-position: 200% center; } }
+
+        .stat-row { 
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03); 
+            height: 38px; 
+            display: flex; 
+            align-items: center; 
+            padding: 0 24px; 
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            opacity: 0;
+            animation: slideIn 0.6s ease-out forwards;
+        }
+
+        .stat-row:hover { background: rgba(255, 255, 255, 0.04); border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-10px); filter: blur(5px); }
+            to { opacity: 1; transform: translateX(0); filter: blur(0); }
+        }
+
+        .bar-bg { 
+            background: rgba(255, 255, 255, 0.08); 
+            height: 2px; 
+            width: 100%; 
+            position: relative; 
+            display: flex;
+            justify-content: center;
+        }
+
+        .bar-bg::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            height: 8px;
+            width: 1px;
+            background: rgba(255, 255, 255, 0.4);
+            top: -3px;
+            z-index: 10;
+        }
+
+        .bar-side { width: 50%; height: 100%; position: relative; }
+        .bar-fill { height: 100%; width: 0%; transition: width 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
+        .bar-fill-base { float: right; }
+        .bar-fill-comp { float: left; }
+
+        /* Filename visibility update */
+        .filename-label {
+            position: absolute;
+            top: -16px;
+            font-size: 8px; 
+            font-weight: 800;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.85); /* High-visibility white */
+            white-space: nowrap;
+            transition: color 0.3s ease;
+        }
+        .stat-row:hover .filename-label { color: #ffffff; }
+        
+        .label-left { left: 0; }
+        .label-right { right: 0; }
+
+        /* Seconds (Time) visibility update */
+        .time-label { color: rgba(255, 255, 255, 0.9); }
+
+        .bg-emerald-500 { box-shadow: 0 0 15px rgba(16, 185, 129, 0.4); }
+        .bg-rose-500 { box-shadow: 0 0 15px rgba(244, 63, 94, 0.3); }
+
+        .delta-popup {
+            position: absolute;
+            top: -45px;
+            left: 50%;
+            transform: translateX(-50%) scale(0.9);
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 4px 12px;
+            border-radius: 4px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 50;
+        }
+
+        .stat-row:hover .delta-popup { opacity: 1; transform: translateX(-50%) scale(1); top: -45px; }
+
+        .delta-value { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 700; }
+        .delta-time { font-size: 9px; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); font-weight: 800; letter-spacing: 0.1em; }
+
+        select { appearance: none; background: transparent; border: none; color: inherit; cursor: pointer; outline: none; }
+        option { background-color: #111; color: #ffffff; }
+
+        /* Search Button Color Update (Light Blue) */
+        .gg-btn {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            font-weight: 900;
+            color: #38bdf8; /* Light blue (sky-400) */
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            padding: 2px 8px;
+            border-radius: 4px;
+            transition: all 0.2s ease;
+            text-decoration: none;
+            letter-spacing: 0.05em;
+        }
+        .gg-btn:hover {
+            color: #ffffff;
+            border-color: #38bdf8;
+            background: rgba(56, 189, 248, 0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <video id="bg-video" autoplay muted playsinline loop>
+        <source src="Mainmenu.mp4" type="video/mp4">
+    </video>
+
+    <div class="noise-overlay"></div>
+
+    <div class="glass-panel">
+        <header class="flex items-center justify-between px-8 py-3 border-b border-white/5 bg-black/30">
+            <div class="flex flex-col">
+                <span class="phase-text text-[15px] font-black uppercase tracking-[0.25em]">Release Lab</span>
+                <span class="text-[8px] text-white/20 font-black tracking-[0.4em] mt-0.5">XXVI</span>
+            </div>
+
+            <div class="flex items-center gap-8">
+                <div class="flex items-center gap-3">
+                    <a id="ggBase" href="#" target="_blank" class="gg-btn">SEARCH ON GG</a>
+                    <span class="text-[9px] font-black text-white/20">BASE</span>
+                    <select id="basePlayer" class="font-black text-lg tracking-tighter text-white outline-none hover:text-emerald-400 transition-colors"></select>
+                </div>
+                
+                <div class="h-4 w-[1px] bg-white/10 rotate-12"></div>
+                
+                <div class="flex items-center gap-3">
+                    <span class="text-[9px] font-black text-white/20">COMP</span>
+                    <select id="comparePlayer" class="font-black text-lg tracking-tighter text-white outline-none hover:text-emerald-400 transition-colors"></select>
+                    <a id="ggComp" href="#" target="_blank" class="gg-btn">SEARCH ON GG</a>
+                </div>
+            </div>
+
+            <div class="w-[120px]"></div>
+        </header>
+
+        <div id="matrixContainer" class="flex flex-col flex-grow"></div>
+    </div>
+
+    <script>
+        const FILE_MAP = {
+	"BrockPurdy": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_BrockPurdy_Short_D6_JAN25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_BrockPurdy_Short_D7_JAN25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_BrockPurdy_Short_D8_JAN25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_BrockPurdy_Med_D6_JAN25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_BrockPurdy_Med_D7_JAN25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_BrockPurdy_Med_D8_JAN25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QH_D6_002_Justin_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_BrockPurdy_Long_D7_JAN25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_OVT_D8_001_Bryan_Jan25_(seq).xml"
+    	},
+	"BakerMayfield": {
+        "short_d6":   "(26)_QB_Pass_Generic_Set_Short_OVT_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":   "(26)_QB_Pass_Generic_Set_Short_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "short_d8":   "(26)_QB_Pass_Generic_Set_Short_OVT_D8_001_Bryan_Jan25_(seq).xml",
+        "med_d6":   "M20_Sig_Pass_Set_BMayfield_Med_D6.seq.xml",
+        "med_d7":   "M20_Sig_Pass_Set_BMayfield_Med_D7.seq.xml",
+        "med_d7.5":   "M20_Sig_Pass_Set_BMayfield_Med_D7.5.seq.xml",
+        "med_d8":   "(26)_QB_Pass_Generic_Set_Med_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "long_d6":   "M20_Sig_Pass_Set_BMayfield_Long_D6.seq.xml",
+        "long_d7":   "M20_Sig_Pass_Set_BMayfield_Long_D7.seq.xml"
+    	},
+	"JustinHerbert": {
+        "short_d1":   "(26)_QB_Pass_Generic_Set_Short_3QH_D1_001_Bryan_Jan25_(seq).xml",
+        "short_d6":   "(26)_QB_Pass_Generic_Set_Short_OVT_D6_v01_Malik_May25_(seq).xml",
+        "short_d7":   "(26)_QB_Pass_Generic_Set_Short_OVT_D7_v01_Malik_May25_(seq).xml",
+        "short_d8":   "(26)_QB_Pass_Generic_Set_Short_OVT_D8_v01_Malik_May25_(seq).xml",
+        "med_d1":   "M23_QB_Sig_Set_Pass_Herbert_Med_D1.seq.xml",
+        "med_d6":   "(26)_QB_Pass_Generic_Set_Med_OVT_D6_v01_Malik_May25_(seq).xml",
+        "med_d7":   "M23_QB_Sig_Set_Pass_Herbert_Med_D7.seq.xml",
+        "med_d7.5":   "M23_QB_Sig_Set_Pass_Herbert_Med_D7.5.seq.xml",
+        "med_d8":   "M23_QB_Sig_Set_Pass_Herbert_Med_D8.seq.xml",
+        "med_d8.5":   "M23_QB_Sig_Set_Pass_Herbert_Med_D8.5.seq.xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_OVT_D6_v01_Malik_May25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Generic_Set_Long_OVT_D7_v01_Malik_May25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_OVT_D8_001_Bryan_Jan25_(seq).xml"
+    	},
+	"JordanLove": {
+        "short_d1":   "(26)_QB_Pass_Generic_Set_Short_3QL_D1_005_Justin_Jan25_(seq).xml",
+        "short_d6":   "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":   "(26)_QB_Pass_Generic_Set_Short_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "short_d7_alt":   "(26)_QB_Pass_Generic_Set_Med_3QH_D7_001_Bryan_Jan25_(seq).xml",
+        "short_d8":   "(26)_QB_Pass_Generic_Set_Short_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "med_d1":   "(26)_QB_Pass_Generic_Set_Med_3QL_D1_001_Justin_Jan25_(seq).xml",
+        "med_d6":   "M24_Sig_Pass_Set_ARodgers_Med_D6.Seq.xml",
+        "med_d7":   "M20_Sig_Pass_Set_ARodgers_Med_D7.seq.xml",
+        "med_d7_alt":   "M24_Sig_Pass_Set_ARodgers_Med_D7.Seq.xml",
+        "med_d7.5":   "M20_Sig_Pass_Set_ARodgers_Med_D7.5.seq.xml",
+        "med_d8":   "M24_Sig_Pass_Set_ARodgers_Med_D8.Seq.xml",
+        "long_d6":   "M20_Sig_Pass_Set_ARodgers_Long_D6.seq.xml",
+        "long_d7":   "M20_Sig_Pass_Set_ARodgers_Long_D7.seq.xml",
+        "long_d8":   "M20_Sig_Pass_Set_ARodgers_Long_D8.seq.xml"
+    	},
+	"LamarJackson": {
+        "short_d1":   "(26)_QB_Pass_Generic_Set_Short_3QL_D1_005_Justin_Jan25_(seq).xml",
+        "short_d5":   "(26)_QB_Pass_Generic_Set_Short_3QH_D5_001_Justin_Jan25_(seq).xml",
+        "short_d6":   "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":   "(26)_QB_Pass_Generic_Set_Short_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "short_d8":   "(26)_QB_Pass_Generic_Set_Short_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "med_d1":   "(26)_QB_Pass_Generic_Set_Med_3QL_D1_001_Bryan_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Generic_Set_Med_3QH_D6_001_Justin_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Generic_Set_Med_3QH_D7_001_Bryan_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Generic_Set_Med_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QH_D6_002_Justin_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Generic_Set_Long_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QH_D8_001_Justin_Jan25_(seq).xml"
+    	},
+	"JoshAllen": {
+        "short_d6":  "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":  "M20_Sig_Pass_Set_Allen_Short_D7.seq.xml",
+        "short_d8":  "(26)_QB_Pass_Generic_Set_Short_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "med_d6":   "M20_Sig_Pass_Set_Allen_Med_D6.seq.xml",
+        "med_d6.5":   "M20_Sig_Pass_Set_Allen_Med_D6.5.seq.xml",
+        "med_d7":   "M20_Sig_Pass_Set_Allen_Med_D7.seq.xml",
+        "med_d7.5":   "M20_Sig_Pass_Set_Allen_Med_D7.5.seq.xml",
+        "med_d8":   "M20_Sig_Pass_Set_Allen_Med_D8.seq.xml",
+        "med_d8.5":   "M20_Sig_Pass_Set_Allen_Med_D8.5.seq.xml",
+        "backstep_meddeep_d2":   "(26)_QB_Pass_BackStep_JoshAllen_Pass_MedDeep_D2_v01_MAR25_(seq).xml",
+        "backstep_meddeep_d8":   "(26)_QB_Pass_BackStep_JoshAllen_Pass_MedDeep_D8_v01_MAR25_(seq).xml",
+        "long_d6":   "M20_Sig_Pass_Set_Allen_Long_D6.seq.xml",
+        "long_d7":   "(26)_QB_Pass_Generic_Set_Long_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "long_d8":   "M20_Sig_Pass_Set_Allen_Long_D8.seq.xml"
+    	},
+	"PatrickMahomes": {
+        "scramble_shovelpass_underhand_d6":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_ShovelPass_UnderHand_D6_MAR25_(seq).xml",
+        "scramble_shovelpass_underhand_d7":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_ShovelPass_UnderHand_D7_MAR25_(seq).xml",
+        "scramble_shovelpass_underhand_d8":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_ShovelPass_UnderHand_D8_MAR25_(seq).xml",
+        "short_d1":  "(26)_QB_Pass_Sig_Set_PatrickMahomes_Short_D1_v1_JAN25_(seq).xml",
+        "short_d5":  "(26)_QB_Pass_Sig_Set_PatrickMahomes_Short_D5_JAN25_(seq).xml",
+        "short_d6":  "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Generic_Set_Short_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "short_nolook_d7":  "(26)_QB_Pass_Sig_Set_PatrickMahomes_Short_NoLook_D7_MAR25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Generic_Set_Short_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "short_nolook_d8":  "(26)_QB_Pass_Sig_Set_PatrickMahomes_Short_NoLook_D8_MAR25_(seq).xml",
+        "med_sidearm_d1":   "M20_Sig_Pass_Set_PMahomes_SideArm_Med_D1.seq.xml",
+        "medshort_d1":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_MedShort_D1_v2_JAN25_(seq).xml",
+        "scramble_shortmed_d2":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_Pass_ShortMed_D2_001_MAR25_(seq).xml",
+        "scramble_shortmed_d3":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_Pass_ShortMed_D3_MAR25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_Med_D6_JAN25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_Med_D7_JAN25_(seq).xml",
+        "med_d7_alt":   "M20_Sig_Pass_Set_PMahomes_Med_D7.seq.xml",
+        "med_sidearm_d7":   "M20_Sig_Pass_Set_PMahomes_SideArm_Med_D7.seq.xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_Med_D6_JAN25_(seq).xml",
+        "med_sidearm_d8":   "M20_Sig_Pass_Set_PMahomes_SideArm_Med_D8.seq.xml",
+        "long_d6":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_Long_D6_JAN2025_(seq).xml",
+        "scramble_deep_d6":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_Pass_Deep_D6_Mar25_(seq).xml",
+        "long_d7":   "(26)_M20_Sig_Pass_Set_PMahomes_Long_D7.seq.xml",
+        "scramble_deep_d7":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_Pass_Deep_D7_v02_MAR25_(seq).xml",
+        "scramble_deep_d7.5":   "(26)_QB_Pass_Sig_Scramble_PatrickMahomes_Pass_Deep_D7.5_v01_MAR25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Sig_Set_PatrickMahomes_Long_D8_JAN25_(seq).xml"
+    	},
+	"MatthewStafford": {
+        "short_d1":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D1_v01_Modified25_(seq).xml",
+        "short_d5":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D5_v01_Modified25_(seq).xml",
+        "short_d6":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D6_v02_Modified25_(seq).xml",
+        "short_d6_alt":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D6_v03_Modified25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D7_v01_Modified25_(seq).xml",
+        "short_d7_alt":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D7_v02_Modified25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D8_v01_Modified25_(seq).xml",
+        "short_nolook_d7":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_NoLook_D7_MAR25_(seq).xml",
+        "short_d8_alt":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D8_v02_Modified25_(seq).xml",
+        "short_d8_alt2":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D8_v03_Modified25_(seq).xml",
+        "short_d8_alt3":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_D8_v04_Modified25_(seq).xml",
+        "short_nolook_d8":  "(26)_QB_Pass_Sig_Set_MattStafford_Short_NoLook_D8_MAR25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D6_v01_Modified25_(seq).xml",
+        "med_d6_alt":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D6_v02_Modified25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D7_v01_Modified25_(seq).xml",
+        "med_d7_alt":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D7_v02_Modified25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D8_v01_Modified25_(seq).xml",
+        "med_d8_alt":   "(26)_QB_Pass_Sig_Set_MattStafford_Med_D8_v02_Modified25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Sig_Set_MattStafford_Long_D6_v01_Modified25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_MattStafford_Long_D7_v01_Modified25_(seq).xml",
+        "long_d7_alt":   "(26)_QB_Pass_Sig_Set_MattStafford_Long_D7_v02_Modified25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Sig_Set_MattStafford_Long_D8_v01_Modified25_(seq).xml"
+    	},
+	"TuaTagovailoa": {
+        "short_d6":  "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Generic_Set_Short_3QH_D7_001_Justin_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_TuaTagovailoa_Short_D8_v01_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_TuaTagovailoa_Med_D6_v01_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_TuaTagovailoa_Med_D7_v01_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_TuaTagovailoa_Med_D8_v01_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QH_D6_002_Justin_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_TuaTagovailoa_Long_D7_v01_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QH_D8_001_Justin_Jan25_(seq).xml"
+    	},
+	"Jared Goff": {
+        "short_d1":  "(26)_QB_Pass_Sig_Set_JaredGoff_Short_D1_Jan25_(seq).xml",
+        "short_d5":  "(26)_QB_Pass_Sig_Set_JaredGoff_Short_D5_Jan25_(seq).xml",
+        "short_d6":  "(26)_QB_Pass_Sig_Set_JaredGoff_Short_D6_Jan25_(seq).xml",
+        "short_d7":   "(26)_QB_Pass_Sig_Set_JaredGoff_Short_D7_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_JaredGoff_Med_D6_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Generic_Set_Med_OVT_D7_v01_Malik_May25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Generic_Set_Med_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_OVT_D6_v01_Malik_May25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_JaredGoff_Long_D7_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QH_D8_001_Justin_Jan25_(seq).xml"
+    	},
+	"CamWard": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_CamWard_Short_D6_v01_Jan25_(seq).Seq.xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_CamWard_Short_D7_v01_Jan25_(seq).Seq.xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_CamWard_Short_D8_v01_Jan25_(seq).Seq.xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_CamWard_Med_D6_v01_Jan25_(seq).Seq.xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_CamWard_Med_D7_v01_Jan25_(seq).Seq.xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_CamWard_Med_D8_v01_Jan25_(seq).Seq.xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QL_D6_001_Bryan_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_CamWard_Long_D7_v01_Jan25_(seq).Seq.xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QL_D8_001_Bryan_Jan25_(seq).xml"
+    	},
+	"ShadeurSanders": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_ShadeurSanders_Short_D6_v01_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_ShadeurSanders_Short_D7_v01_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_ShadeurSanders_Short_D8_v01_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_ShadeurSanders_Med_D6_v01_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_ShadeurSanders_Med_D7_v01_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_ShadeurSanders_Med_D8_v01_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_OVT_D6_v01_Malik_May25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_ShadeurSanders_Long_D7_v01_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_OVT_D8_001_Bryan_Jan25_(seq).xml"
+    	},
+	"CalebWilliams": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_CalebWilliams_Short_D6_v01_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_CalebWilliams_Short_D7_v01_Jan25_(seq).xml",
+        "short_d7_alt":  "(26)_QB_Pass_Sig_Set_CalebWilliams_Short_D7_v02_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_CalebWilliams_Short_D8_v01_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_CalebWilliams_Med_D6_v01_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_CalebWilliams_Med_D7_v01_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_CalebWilliams_Med_D8_v01_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QH_D6_002_Justin_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_CalebWilliams_Long_D7_v01_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QH_D8_001_Justin_Jan25_(seq).xml"
+    	},
+	"CjStroud": {
+        "short_d1":  "(26)_QB_Pass_Sig_Set_CJStroud_Short_D1_v01_Dec24_(seq).Seq.xml",
+        "short_d6":  "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_CJStroud_Short_D7_v01_Jan25_(seq).Seq.xml",
+        "short_d7_alt":  "(26)_QB_Pass_Sig_Set_CJStroud_Short_D7_v02_Jan25_(seq).Seq.xml",
+        "short_d8":  "(26)_QB_Pass_Generic_Set_Med_3QH_D8_001_Justin_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_CJStroud_Med_D6_v01_Dec24_(seq).Seq.xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_CJStroud_Med_D7_v02_Jan25_(seq).Seq.xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_CJStroud_Med_D7_v02_Jan25_(seq).Seq.xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_OVT_D6_v01_Malik_May25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_CJStroud_Long_D7_v01_Jan25_(seq).Seq.xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_OVT_D8_001_Bryan_Jan25_(seq).xml"
+    	},
+	"DrakeMaye": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_DrakeMaye_Short_D7_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_DrakeMaye_Short_D7_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_DrakeMaye_Short_D8_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_DrakeMaye_Med_D6_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_DrakeMaye_Med_D7_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_DrakeMaye_Med_D8_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_DrakeMaye_Long_D7_Jan25_(seq).xml"
+    	},
+	"JalenHurts": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_JalenHurts_Short_D6_DEC24_(seq).Seq.xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_JalenHurts_Short_D7_DEC24_(seq).Seq.xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_JalenHurts_Short_D8_DEC24_(seq).Seq.xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_JalenHurts_Med_D6_DEC24_(seq).Seq.xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_JalenHurts_Med_D7_DEC24_(seq).Seq.xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_JalenHurts_Med_D8_DEC24_(seq).Seq.xml",
+        "long_d6":   "(26)_QB_Pass_Sig_Set_JalenHurts_Long_D6_DEC24_(seq).Seq.xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_JalenHurts_Long_D7_DEC24_(seq).Seq.xml"
+    	},
+	"JaydenDaniels": {
+        "short_d1":  "(26)_QB_Pass_Sig_Set_JaydenDaniels_Short_D1_Jan25_(seq).xml",
+        "short_d5":  "(26)_QB_Pass_Sig_Set_JaydenDaniels_Short_D5_Jan25_(seq).xml",
+        "short_d6":  "(26)_QB_Pass_Generic_Set_Short_3QH_D6_001_Bryan_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_JaydenDaniels_Short_D7_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_JaydenDaniels_Short_D8_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Med_D6_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Med_D7_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Med_D8_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Long_D6_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Long_D7_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Sig_Set_JaydenDaniels_Long_D8_Jan25_(seq).xml"
+    	},
+	"BryceYoung": {
+        "short_d6":  "(26)_QB_Pass_Sig_Set_BryceYoung_Short_D6_Jan25_(seq).xml",
+        "short_d7":  "(26)_QB_Pass_Sig_Set_BryceYoung_Short_D7_Jan25_(seq).xml",
+        "short_d8":  "(26)_QB_Pass_Sig_Set_BryceYoung_Short_D8_Jan25_(seq).xml",
+        "med_d6":   "(26)_QB_Pass_Sig_Set_BryceYoung_Med_D6_Jan25_(seq).xml",
+        "med_d7":   "(26)_QB_Pass_Sig_Set_BryceYoung_Med_D7_Jan25_(seq).xml",
+        "med_d8":   "(26)_QB_Pass_Sig_Set_BryceYoung_Med_D8_Jan25_(seq).xml",
+        "long_d6":   "(26)_QB_Pass_Generic_Set_Long_3QH_D6_002_Justin_Jan25_(seq).xml",
+        "long_d7":   "(26)_QB_Pass_Sig_Set_CalebWilliams_Long_D7_v01_Jan25_(seq).xml",
+        "long_d8":   "(26)_QB_Pass_Generic_Set_Long_3QH_D8_001_Justin_Jan25_(seq).xml"
+    	}
+        };
+
+        const DISTANCE_TYPES = ["scramble_shovelpass_underhand_d6", "scramble_shovelpass_underhand_d7", "scramble_shovelpass_underhand_d8", "short_d1", "short_d5", "short_d6", "short_d6_alt", "short_d7", "short_nolook_d7", "short_d7_alt", "short_d8", "short_nolook_d8", "short_d8_alt", "short_d8_alt2", "short_d8_alt3", "medshort_d1", "scramble_shortmed_d2", "scramble_shortmed_d3", "med_sidearm_d1", "med_d1", "med_d6", "med_d6.5", "med_sidearm_d7", "med_d6_alt", "med_d7", "med_d7.5", "med_d7_alt", "med_d8", "med_d8.5", "med_sidearm_d8", "med_d8_alt", "backstep_meddeep_d2", "backstep_meddeep_d8", "long_d6", "long_d7", "scramble_deep_d7", "scramble_deep_d7.5", "long_d7_alt", "long_d8" , "scramble_deep_d8"];
+
+// --- NEW ID MAP TABLE ---
+const PLAYER_ID_MAP = {
+    "BrockPurdy": 19,
+    "BakerMayfield": 13,
+    "JustinHerbert": 11,
+    "JordanLove": 29,
+    "LamarJackson": 5,
+    "JoshAllen": 9,
+    "PatrickMahomes": 8,
+    "MatthewStafford": 12,
+    "TuaTagovailoa": 31,
+    "Jared Goff": 27,
+    "CamWard": 22,
+    "ShadeurSanders": 30,
+    "CalebWilliams": 21,
+    "CjStroud": 23,
+    "DrakeMaye": 25,
+    "JalenHurts": 26,
+    "JaydenDaniels": 28,
+    "BryceYoung": 20
+};
+        let csvData = [];
+
+        async function loadData() {
+            try {
+                const response = await fetch('TimeToRelease_Counts.csv');
+                const text = await response.text();
+                const lines = text.split(/\r?\n/).slice(1);
+                csvData = lines.filter(line => line.trim()).map(line => {
+                    const parts = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
+                    return {
+                        filename: parts[0].replace(/^"|"$/g, '').trim(),
+                        frames: parseInt(parts[1].replace(/^"|"$/g, '').trim()) || 0
+                    };
+                });
+                initDropdowns();
+                updateComparison();
+            } catch (err) { console.error("Data Sync Failure"); }
+        }
+
+        function initDropdowns() {
+            const players = Object.keys(FILE_MAP);
+            const options = players.map(p => `<option value="${p}">${p}</option>`).join('');
+            document.getElementById('basePlayer').innerHTML = options;
+            document.getElementById('comparePlayer').innerHTML = options;
+            if (players.length >= 2) document.getElementById('comparePlayer').selectedIndex = 1;
+        }
+
+        function getCsvEntry(playerName, typeKey) {
+            const filename = FILE_MAP[playerName]?.[typeKey];
+            return csvData.find(d => d.filename === filename) || { filename: filename, frames: 0 };
+        }
+
+// --- UPDATED LINK GENERATOR ---
+function getMutGGUrl(playerName) {
+    const id = PLAYER_ID_MAP[playerName] || 0; // Defaults to 0 if name not found
+    return `https://www.mut.gg/players/?market=5&pass_release=${id}`;
+}
+
+        function updateComparison() {
+            const p1 = document.getElementById('basePlayer').value;
+            const p2 = document.getElementById('comparePlayer').value;
+
+// Apply the new URL format to buttons
+    document.getElementById('ggBase').href = getMutGGUrl(p1);
+    document.getElementById('ggComp').href = getMutGGUrl(p2);
+
+            const container = document.getElementById('matrixContainer');
+            let html = '';
+
+            const activeDistances = DISTANCE_TYPES.filter(distKey => {
+                return (FILE_MAP[p1] && FILE_MAP[p1][distKey]) || (FILE_MAP[p2] && FILE_MAP[p2][distKey]);
+            });
+
+            activeDistances.forEach((distKey, index) => {
+                const raw1 = FILE_MAP[p1]?.[distKey] || 'N/A';
+                const raw2 = FILE_MAP[p2]?.[distKey] || 'N/A';
+                const fName1 = raw1.split('.')[0];
+                const fName2 = raw2.split('.')[0];
+
+                const d1 = getCsvEntry(p1, distKey);
+                const d2 = getCsvEntry(p2, distKey);
+                const f1 = d1.frames;
+                const f2 = d2.frames;
+
+                const t1 = f1 > 0 ? (f1 / 60).toFixed(2) : '--';
+                const t2 = f2 > 0 ? (f2 / 60).toFixed(2) : '--';
+
+                const frameDiff = f2 - f1; 
+                const msDiff = ((frameDiff / 60) * 1000).toFixed(0);
+                const absDiff = Math.abs(frameDiff);
+                const absMs = Math.abs(msDiff);
+
+                const isTie = f1 === f2 && f1 > 0;
+                const isP1Better = f1 < f2 && f1 > 0;
+                const isP2Better = f2 < f1 && f2 > 0;
+
+// Check if either side is missing data (0 frames)
+const isP1Missing = f1 === 0;
+const isP2Missing = f2 === 0;
+
+// Special case: only one side has data → purple highlight
+const onlyP1HasData = !isP1Missing && isP2Missing;
+const onlyP2HasData = !isP2Missing && isP1Missing;
+
+// Color logic for Player 1 (Base)
+const p1Color = isP1Missing ? 'text-white/20' : 
+                onlyP1HasData ? 'text-violet-400 drop-shadow-[0_0_10px_rgba(139,92,246,0.5)]' :
+                (isTie ? 'text-white/40' : 
+                (isP1Better ? 'text-emerald-400 drop-shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'text-rose-500'));
+
+// Color logic for Player 2 (Comp)
+const p2Color = isP2Missing ? 'text-white/20' : 
+                onlyP2HasData ? 'text-violet-400 drop-shadow-[0_0_10px_rgba(139,92,246,0.5)]' :
+                (isTie ? 'text-white/40' : 
+                (isP2Better ? 'text-emerald-400 drop-shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'text-rose-500'));
+
+// Bar color logic
+const bar1 =
+    isP1Missing ? 'bg-white/10' :
+    onlyP1HasData ? 'bg-violet-500 shadow-[0_0_15px_rgba(139,92,246,0.6)]' :
+    (isTie ? 'bg-white/40' :
+    (isP1Better ? 'bg-emerald-500' : 'bg-rose-500'));
+
+const bar2 =
+    isP2Missing ? 'bg-white/10' :
+    onlyP2HasData ? 'bg-violet-500 shadow-[0_0_15px_rgba(139,92,246,0.6)]' :
+    (isTie ? 'bg-white/40' :
+    (isP2Better ? 'bg-emerald-500' : 'bg-rose-500'));
+
+                let deltaHtml = `<span class="delta-value text-white/40">±0</span>`;
+                if (isP1Better) {
+                    deltaHtml = `<span class="delta-value text-emerald-400">-${absDiff} F</span>
+                                 <span class="delta-time">-${absMs}ms ADVANTAGE</span>`;
+                } else if (isP2Better) {
+                    deltaHtml = `<span class="delta-value text-rose-500">+${absDiff} Frames</span>
+                                 <span class="delta-time">+${absMs}ms DELAY</span>`;
+                }
+
+                html += `
+                    <div class="stat-row" style="animation-delay: ${index * 0.15}s">
+                        <div class="grid grid-cols-12 w-full items-center gap-6 relative">
+                            <div class="col-span-1 flex items-baseline gap-2">
+                                <span class="text-base font-black mono ${p1Color}">${f1 || '--'}</span>
+                                <span class="text-[10px] font-bold mono time-label">${t1}s</span>
+                            </div>
+                            <div class="col-span-10 flex flex-col items-center px-4 relative">
+                                <div class="delta-popup">${deltaHtml}</div>
+                                <span class="text-[10px] font-black uppercase tracking-[0.5em] text-white/50 mb-1.5">${distKey.replace('_', ' ')}</span>
+                                <div class="bar-bg">
+                                    <div class="bar-side relative">
+                                        <span class="filename-label label-left">${fName1}</span>
+                                        <div class="bar-fill bar-fill-base ${bar1}" style="width: ${f1 > 0 ? Math.min(100, (f1/60)*100) : 0}%"></div>
+                                    </div>
+                                    <div class="bar-side relative">
+                                        <span class="filename-label label-right">${fName2}</span>
+                                        <div class="bar-fill bar-fill-comp ${bar2}" style="width: ${f2 > 0 ? Math.min(100, (f2/60)*100) : 0}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-span-1 flex items-baseline justify-end gap-2">
+                                <span class="text-[10px] font-bold mono time-label">${t2}s</span>
+                                <span class="text-base font-black mono ${p2Color}">${f2 || '--'}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        document.getElementById('basePlayer').addEventListener('change', updateComparison);
+        document.getElementById('comparePlayer').addEventListener('change', updateComparison);
+        loadData();
+    </script>
+</body>
+</html>
